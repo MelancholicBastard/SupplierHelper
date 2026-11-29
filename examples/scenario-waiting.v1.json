@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "scenario_id": "demo-waiting",
+  "version": 1,
+  "depot_id": "depot",
+  "points": [
+    {"point_id": "depot", "name": "Учебный пункт отправления"},
+    {"point_id": "east", "name": "Восточный квартал"}
+  ],
+  "couriers": [
+    {"courier_id": "courier-2", "name": "Курьер 2", "available": true, "shift_start": 480, "shift_end": 600, "capacity_g": 2000}
+  ],
+  "shipments": [
+    {"shipment_id": "parcel-wait", "point_id": "east", "mass_g": 500, "window_start": 540, "window_end": 570, "service_minutes": 5}
+  ],
+  "travel_times": [
+    {"from_point_id": "depot", "to_point_id": "depot", "minutes": 0},
+    {"from_point_id": "depot", "to_point_id": "east", "minutes": 10},
+    {"from_point_id": "east", "to_point_id": "depot", "minutes": 10},
+    {"from_point_id": "east", "to_point_id": "east", "minutes": 0}
+  ]
+}

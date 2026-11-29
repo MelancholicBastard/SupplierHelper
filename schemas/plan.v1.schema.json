@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://supplier.invalid/schemas/plan.v1.schema.json",
+  "title": "Supplier plan v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "plan_id", "scenario_id", "scenario_version", "algorithm_version", "status", "routes", "unassigned"],
+  "properties": {
+    "format_version": {"const": 1},
+    "plan_id": {"$ref": "#/$defs/id"},
+    "scenario_id": {"$ref": "#/$defs/id"},
+    "scenario_version": {"type": "integer", "minimum": 1},
+    "algorithm_version": {"type": "string", "minLength": 1, "maxLength": 32},
+    "status": {"enum": ["project", "approved", "stale"]},
+    "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}},
+    "unassigned": {"type": "array", "items": {"$ref": "#/$defs/unassigned"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
+    "minute": {"type": "integer", "minimum": 0, "maximum": 1439},
+    "stop": {
+      "type": "object", "additionalProperties": false,
+      "required": ["shipment_id", "point_id", "arrival_minute", "service_start_minute", "service_end_minute", "waiting_minutes"],
+      "properties": {
+        "shipment_id": {"$ref": "#/$defs/id"}, "point_id": {"$ref": "#/$defs/id"},
+        "arrival_minute": {"$ref": "#/$defs/minute"},
+        "service_start_minute": {"$ref": "#/$defs/minute"},
+        "service_end_minute": {"type": "integer", "minimum": 0, "maximum": 1439},
+        "waiting_minutes": {"type": "integer", "minimum": 0, "maximum": 1439}
+      }
+    },
+    "route": {
+      "type": "object", "additionalProperties": false,
+      "required": ["courier_id", "stops", "total_mass_g", "return_minute", "duration_minutes"],
+      "properties": {
+        "courier_id": {"$ref": "#/$defs/id"},
+        "stops": {"type": "array", "items": {"$ref": "#/$defs/stop"}},
+        "total_mass_g": {"type": "integer", "minimum": 0, "maximum": 100000000},
+        "return_minute": {"type": "integer", "minimum": 0, "maximum": 1439},
+        "duration_minutes": {"type": "integer", "minimum": 0, "maximum": 1439}
+      }
+    },
+    "unassigned": {
+      "type": "object", "additionalProperties": false,
+      "required": ["shipment_id", "reason", "violation_codes"],
+      "properties": {
+        "shipment_id": {"$ref": "#/$defs/id"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+        "violation_codes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["NO_AVAILABLE_COURIER", "CAPACITY_EXCEEDED", "TIME_WINDOW_MISSED", "SHIFT_END_EXCEEDED", "NO_FEASIBLE_INSERTION"]}}
+      }
+    }
+  }
+}

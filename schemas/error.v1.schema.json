@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://supplier.invalid/schemas/error.v1.schema.json",
+  "title": "Supplier error v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "code", "path", "message"],
+  "properties": {
+    "format_version": {"const": 1},
+    "code": {"enum": ["INVALID_JSON", "SCHEMA_VALIDATION_FAILED", "DUPLICATE_ID", "UNKNOWN_REFERENCE", "INVALID_RANGE", "INVALID_TIME_ORDER", "INCOMPLETE_TRAVEL_MATRIX", "SCENARIO_VERSION_CONFLICT", "PLAN_STALE", "PLAN_NOT_APPROVED"]},
+    "path": {"type": "string", "pattern": "^(/([^/~]|~[01])*)*$"},
+    "message": {"type": "string", "minLength": 1, "maxLength": 1000}
+  }
+}
