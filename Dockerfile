@@ -1,19 +1,29 @@
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS dependencies
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
 WORKDIR /build
-COPY requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --disable-pip-version-check --no-compile --target=/install -r requirements.txt
+ENV POETRY_NO_INTERACTION=1 \
+    POETRY_VIRTUALENVS_IN_PROJECT=true \
+    POETRY_CACHE_DIR=/tmp/poetry-cache
+
+COPY pyproject.toml poetry.lock ./
+RUN pip install --no-cache-dir --disable-pip-version-check poetry==2.5.2 \
+    && poetry sync --only main --no-root \
+    && rm -rf /root/.cache/pip /tmp/poetry-cache
+RUN rm -rf /build/.venv/lib/python3.12/site-packages/pip \
+    /build/.venv/lib/python3.12/site-packages/pip-*.dist-info \
+    /build/.venv/lib/python3.12/site-packages/pip-*.virtualenv \
+    /build/.venv/bin/pip*
 
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     SUPPLIER_DATA_DIR=/data \
-    PYTHONPATH=/opt/python
+    PATH=/opt/venv/bin:$PATH
 
 WORKDIR /app
 
-COPY --from=dependencies /install /opt/python
+COPY --from=builder /build/.venv /opt/venv
 RUN groupadd --system supplier \
     && useradd --system --gid supplier --home-dir /nonexistent --shell /usr/sbin/nologin supplier \
     && mkdir -p /data \
