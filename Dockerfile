@@ -1,14 +1,20 @@
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS dependencies
+
+WORKDIR /build
+COPY requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir --disable-pip-version-check --no-compile --target=/install -r requirements.txt
+
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    SUPPLIER_DATA_DIR=/data
+    SUPPLIER_DATA_DIR=/data \
+    PYTHONPATH=/opt/python
 
 WORKDIR /app
 
-COPY requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
-    && groupadd --system supplier \
+COPY --from=dependencies /install /opt/python
+RUN groupadd --system supplier \
     && useradd --system --gid supplier --home-dir /nonexistent --shell /usr/sbin/nologin supplier \
     && mkdir -p /data \
     && chown supplier:supplier /data
@@ -21,4 +27,4 @@ USER supplier:supplier
 EXPOSE 8000
 STOPSIGNAL SIGTERM
 
-CMD ["uvicorn", "supplier.http.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["python", "-m", "uvicorn", "supplier.http.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
