@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://supplier.invalid/schemas/scenario.v1.schema.json",
+  "title": "Supplier scenario v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "scenario_id", "version", "depot_id", "points", "couriers", "shipments", "travel_times"],
+  "properties": {
+    "format_version": {"const": 1},
+    "scenario_id": {"$ref": "#/$defs/id"},
+    "version": {"type": "integer", "minimum": 1},
+    "depot_id": {"$ref": "#/$defs/id"},
+    "points": {"type": "array", "items": {"$ref": "#/$defs/point"}},
+    "couriers": {"type": "array", "items": {"$ref": "#/$defs/courier"}},
+    "shipments": {"type": "array", "items": {"$ref": "#/$defs/shipment"}},
+    "travel_times": {"type": "array", "items": {"$ref": "#/$defs/travelTime"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
+    "minute": {"type": "integer", "minimum": 0, "maximum": 1439},
+    "point": {
+      "type": "object", "additionalProperties": false, "required": ["point_id", "name"],
+      "properties": {"point_id": {"$ref": "#/$defs/id"}, "name": {"type": "string", "minLength": 1, "maxLength": 120}}
+    },
+    "courier": {
+      "type": "object", "additionalProperties": false,
+      "required": ["courier_id", "name", "available", "shift_start", "shift_end", "capacity_g"],
+      "properties": {
+        "courier_id": {"$ref": "#/$defs/id"}, "name": {"type": "string", "minLength": 1, "maxLength": 120},
+        "available": {"type": "boolean"}, "shift_start": {"$ref": "#/$defs/minute"}, "shift_end": {"$ref": "#/$defs/minute"},
+        "capacity_g": {"type": "integer", "minimum": 0, "maximum": 100000000}
+      }
+    },
+    "shipment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["shipment_id", "point_id", "mass_g", "window_start", "window_end", "service_minutes"],
+      "properties": {
+        "shipment_id": {"$ref": "#/$defs/id"}, "point_id": {"$ref": "#/$defs/id"},
+        "mass_g": {"type": "integer", "minimum": 0, "maximum": 100000000},
+        "window_start": {"$ref": "#/$defs/minute"}, "window_end": {"$ref": "#/$defs/minute"},
+        "service_minutes": {"type": "integer", "minimum": 0, "maximum": 1439}
+      }
+    },
+    "travelTime": {
+      "type": "object", "additionalProperties": false, "required": ["from_point_id", "to_point_id", "minutes"],
+      "properties": {"from_point_id": {"$ref": "#/$defs/id"}, "to_point_id": {"$ref": "#/$defs/id"}, "minutes": {"type": "integer", "minimum": 0, "maximum": 1439}}
+    }
+  }
+}

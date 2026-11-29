@@ -1,0 +1,12 @@
+{
+  "format_version": 1,
+  "scenario_id": "demo-invalid",
+  "version": 1,
+  "depot_id": "depot",
+  "points": [{"point_id": "depot", "name": "Учебный пункт отправления"}],
+  "couriers": [],
+  "shipments": [
+    {"shipment_id": "parcel-invalid", "point_id": "depot", "mass_g": -1, "window_start": 480, "window_end": 550, "service_minutes": 5}
+  ],
+  "travel_times": [{"from_point_id": "depot", "to_point_id": "depot", "minutes": 0}]
+}
