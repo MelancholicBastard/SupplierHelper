@@ -105,6 +105,11 @@ async def index(request: Request):
     return _render(request)
 
 
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
 @app.post("/scenario", response_class=HTMLResponse)
 async def save_scenario(request: Request):
     form = getattr(request.state, "parsed_form", None) or await request.form()
