@@ -78,7 +78,6 @@ def route_shipments(scenario: Any) -> RoutingResult:
 
     for shipment in shipments:
         shipment_id = shipment["shipment_id"]
-        best_route: RouteSchedule | None = None
         best_courier_id: str | None = None
         best_index: int | None = None
         best_increase: int | None = None
@@ -89,21 +88,30 @@ def route_shipments(scenario: Any) -> RoutingResult:
             current_route = routes_by_courier[courier_id]
             current_ids = current_route.shipment_ids
             for insertion_index in range(len(current_ids) + 1):
+                check = evaluator.check_insertion(
+                    courier_id,
+                    current_route,
+                    shipment_id,
+                    insertion_index,
+                )
+                observed_violations.update(check.violations)
+                if not check.feasible:
+                    continue
+
                 candidate_ids = list(current_ids)
                 candidate_ids.insert(insertion_index, shipment_id)
                 candidate_route = evaluator.evaluate(courier_id, candidate_ids)
                 if not candidate_route.feasible:
                     observed_violations.update(violation.code for violation in candidate_route.violations)
-                    continue
+                    raise RuntimeError("Кэш маршрута допустил вставку, отклонённую полным пересчётом.")
 
                 increase = candidate_route.duration_minutes - current_route.duration_minutes
                 if best_increase is None or increase < best_increase:
-                    best_route = candidate_route
                     best_courier_id = courier_id
                     best_index = insertion_index
                     best_increase = increase
 
-        if best_route is None:
+        if best_courier_id is None:
             if not available_couriers:
                 observed_violations = {RouteViolationCode.NO_AVAILABLE_COURIER}
             reason, violation_codes = _unassigned_reason(observed_violations)
@@ -116,13 +124,17 @@ def route_shipments(scenario: Any) -> RoutingResult:
             )
             continue
 
-        assert best_courier_id is not None
         assert best_index is not None
         assert best_increase is not None
-        accepted_ids = tuple(stop.shipment_id for stop in best_route.stops)
+        accepted_ids = list(routes_by_courier[best_courier_id].shipment_ids)
+        accepted_ids.insert(best_index, shipment_id)
+        best_route = evaluator.evaluate(best_courier_id, accepted_ids)
+        if not best_route.feasible:
+            raise RuntimeError("Выбранная вставка отклонена полным пересчётом маршрута.")
+        accepted_ids_tuple = tuple(stop.shipment_id for stop in best_route.stops)
         routes_by_courier[best_courier_id] = evaluator.state_from_schedule(
             best_courier_id,
-            accepted_ids,
+            accepted_ids_tuple,
             best_route,
             total_mass_g=routes_by_courier[best_courier_id].total_mass_g + shipment["mass_g"],
         )

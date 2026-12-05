@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from supplier.domain.routing import route_shipments
+from supplier.domain.scheduling import RouteEvaluator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,39 @@ def complete_travel(overrides=None):
 
 
 class GreedyInsertionTests(unittest.TestCase):
+    def test_cached_insertion_check_matches_full_evaluation_for_every_position(self):
+        scenario = load_example("scenario-feasible.v1.json")
+        scenario["shipments"].append(
+            {
+                "shipment_id": "parcel-3",
+                "point_id": "north",
+                "mass_g": 900,
+                "window_start": 500,
+                "window_end": 610,
+                "service_minutes": 4,
+            }
+        )
+        scenario["couriers"][0]["capacity_g"] = 2500
+        evaluator = RouteEvaluator(scenario)
+
+        # Compare the cache-based decision with the independent complete schedule
+        # for every insertion into several feasible accepted-route shapes.
+        for existing_ids in ((), ("parcel-1",), ("parcel-2",), ("parcel-1", "parcel-2"), ("parcel-2", "parcel-1")):
+            with self.subTest(existing_ids=existing_ids):
+                state = evaluator.evaluate_state("courier-1", existing_ids)
+                self.assertTrue(state.schedule.feasible)
+                for shipment_id in ("parcel-1", "parcel-2", "parcel-3"):
+                    if shipment_id in existing_ids:
+                        continue
+                    for insertion_index in range(len(existing_ids) + 1):
+                        candidate_ids = list(existing_ids)
+                        candidate_ids.insert(insertion_index, shipment_id)
+                        expected = evaluator.evaluate("courier-1", candidate_ids)
+                        actual = evaluator.check_insertion(
+                            "courier-1", state, shipment_id, insertion_index
+                        )
+                        self.assertEqual(actual.feasible, expected.feasible)
+
     def test_empty_scenario_returns_no_routes_or_unassigned_shipments(self):
         scenario = load_example("scenario-feasible.v1.json")
         scenario["couriers"] = []

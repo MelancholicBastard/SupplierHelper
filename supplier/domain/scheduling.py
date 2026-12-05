@@ -64,6 +64,12 @@ class RouteState:
         return self.schedule.duration_minutes
 
 
+@dataclass(frozen=True, slots=True)
+class InsertionCheck:
+    feasible: bool
+    violations: tuple[RouteViolationCode, ...]
+
+
 class RouteEvaluator:
     """Evaluate many route candidates against one already-validated scenario."""
 
@@ -223,6 +229,71 @@ class RouteEvaluator:
             early_service_starts=tuple(stop.service_start_minute for stop in schedule.stops),
             late_service_starts=tuple(late_starts),
         )
+
+    def check_insertion(
+        self,
+        courier_id: str,
+        state: RouteState,
+        shipment_id: str,
+        insertion_index: int,
+    ) -> InsertionCheck:
+        """Check one insertion in O(1) from the accepted route's cached state."""
+
+        if courier_id not in self._courier_by_id or state.schedule.courier_id != courier_id:
+            raise ValueError(f"Неизвестный или несовпадающий курьер: {courier_id!r}.")
+        if shipment_id not in self._shipment_by_id:
+            raise ValueError(f"Неизвестное отправление: {shipment_id!r}.")
+        if insertion_index < 0 or insertion_index > len(state.shipment_ids):
+            raise IndexError("Индекс вставки находится вне маршрута.")
+
+        courier = self._courier_by_id[courier_id]
+        shipment = self._shipment_by_id[shipment_id]
+        violations: set[RouteViolationCode] = set()
+        if not courier["available"]:
+            violations.add(RouteViolationCode.NO_AVAILABLE_COURIER)
+        if state.total_mass_g + shipment["mass_g"] > courier["capacity_g"]:
+            violations.add(RouteViolationCode.CAPACITY_EXCEEDED)
+
+        if insertion_index == 0:
+            previous_point_id = self._depot_id
+            previous_service_end = courier["shift_start"]
+        else:
+            previous_id = state.shipment_ids[insertion_index - 1]
+            previous = self._shipment_by_id[previous_id]
+            previous_point_id = previous["point_id"]
+            previous_service_end = (
+                state.early_service_starts[insertion_index - 1] + previous["service_minutes"]
+            )
+
+        arrival = previous_service_end + self._travel_minutes[(previous_point_id, shipment["point_id"])]
+        inserted_start = max(arrival, shipment["window_start"])
+        if inserted_start > shipment["window_end"]:
+            violations.add(RouteViolationCode.TIME_WINDOW_MISSED)
+
+        if insertion_index < len(state.shipment_ids):
+            next_id = state.shipment_ids[insertion_index]
+            next_shipment = self._shipment_by_id[next_id]
+            next_start = max(
+                next_shipment["window_start"],
+                inserted_start
+                + shipment["service_minutes"]
+                + self._travel_minutes[(shipment["point_id"], next_shipment["point_id"])],
+            )
+            suffix_feasible = next_start <= state.late_service_starts[insertion_index]
+            if next_start > next_shipment["window_end"]:
+                violations.add(RouteViolationCode.TIME_WINDOW_MISSED)
+        else:
+            return_minute = (
+                inserted_start
+                + shipment["service_minutes"]
+                + self._travel_minutes[(shipment["point_id"], self._depot_id)]
+            )
+            suffix_feasible = return_minute <= courier["shift_end"]
+            if return_minute > courier["shift_end"]:
+                violations.add(RouteViolationCode.SHIFT_END_EXCEEDED)
+
+        ordered_violations = tuple(sorted(violations, key=lambda violation: violation.value))
+        return InsertionCheck(feasible=suffix_feasible and not violations, violations=ordered_violations)
 
 
 def evaluate_route(scenario: Any, courier_id: str, shipment_ids: tuple[str, ...] | list[str]) -> RouteSchedule:
