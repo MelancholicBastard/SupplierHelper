@@ -11,6 +11,7 @@ from supplier.application.service import (
     PlanStateError,
     ScenarioVersionConflict,
 )
+from supplier.domain.routing import ALGORITHM_VERSION
 from supplier.storage.json_store import JsonStore
 
 
@@ -112,6 +113,25 @@ class Stage4ApplicationTests(unittest.TestCase):
         self.assertEqual(restarted.get_scenario(), self.service.get_scenario())
         self.assertEqual(restarted.get_plan(project["plan_id"]), approved)
         self.assertEqual(restarted.export_plan(project["plan_id"]), approved)
+
+    def test_new_calculation_persists_algorithm_version_without_rewriting_old_plans(self):
+        old_plan = self.service.calculate()
+        self.assertEqual(old_plan["algorithm_version"], ALGORITHM_VERSION)
+
+        persisted = self.store.load()
+        persisted_old_plan = next(
+            plan for plan in persisted["plans"] if plan["plan_id"] == old_plan["plan_id"]
+        )
+        persisted_old_plan["algorithm_version"] = "greedy-insertion-v1"
+        self.store.save(persisted)
+
+        restarted = ApplicationService(JsonStore(self.temp_dir.name))
+        new_plan = restarted.calculate()
+        self.assertEqual(new_plan["algorithm_version"], ALGORITHM_VERSION)
+        self.assertEqual(
+            restarted.get_plan(old_plan["plan_id"])["algorithm_version"],
+            "greedy-insertion-v1",
+        )
 
     def test_scenario_export_is_separate_from_plan_approval(self):
         expected = self.service.get_scenario()
