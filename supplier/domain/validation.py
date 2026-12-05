@@ -138,8 +138,9 @@ def validate_scenario(scenario: Any) -> None:
                 )
             )
 
-    for from_id in sorted(point_ids):
-        for to_id in sorted(point_ids):
+    ordered_point_ids = sorted(point_ids)
+    for from_id in ordered_point_ids:
+        for to_id in ordered_point_ids:
             if (from_id, to_id) not in travel_pairs:
                 issues.append(
                     ValidationIssue(
