@@ -10,7 +10,7 @@ from supplier.domain.scheduling import (
 )
 
 
-ALGORITHM_VERSION = "greedy-insertion-v1"
+ALGORITHM_VERSION = "greedy-insertion-v2"
 
 _VIOLATION_LABELS = {
     RouteViolationCode.NO_AVAILABLE_COURIER: "курьер недоступен",
@@ -68,10 +68,11 @@ def _unassigned_reason(
 
 
 def route_shipments(scenario: Any) -> RoutingResult:
-    """Assign shipments in input order using the least added route duration.
+    """Assign shipments by window-end priority using the least added route duration.
 
-    Every insertion position on every available courier route is checked. The first candidate
-    in courier input order and then insertion-index order wins an exact cost tie.
+    Shipments are stably ordered by window end and original input index. Every insertion
+    position on every available courier route is checked. The first candidate in courier input
+    order and then insertion-index order wins an exact cost tie.
     """
 
     evaluator = RouteEvaluator(scenario)
@@ -85,7 +86,11 @@ def route_shipments(scenario: Any) -> RoutingResult:
     decisions: list[InsertionDecision] = []
     available_couriers = [courier for courier in couriers if courier["available"]]
 
-    for shipment in shipments:
+    ordered_shipments = sorted(
+        enumerate(shipments),
+        key=lambda item: (item[1]["window_end"], item[0]),
+    )
+    for _, shipment in ordered_shipments:
         shipment_id = shipment["shipment_id"]
         best_courier_id: str | None = None
         best_index: int | None = None
