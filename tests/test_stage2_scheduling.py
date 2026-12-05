@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from supplier.domain.scheduling import RouteViolationCode, evaluate_route
+from supplier.domain.scheduling import RouteEvaluator, RouteViolationCode, evaluate_route
 from test_stage2_validation import load_example
 
 
@@ -17,6 +17,35 @@ class RouteSchedulingTests(unittest.TestCase):
         self.assertEqual(result.total_mass_g, 0)
         self.assertEqual(result.return_minute, 480)
         self.assertEqual(result.duration_minutes, 0)
+
+    def test_empty_route_state_has_empty_early_and_late_caches(self):
+        scenario = load_example("scenario-feasible.v1.json")
+        state = RouteEvaluator(scenario).evaluate_state("courier-1", [])
+        self.assertEqual(state.shipment_ids, ())
+        self.assertEqual(state.total_mass_g, 0)
+        self.assertEqual(state.early_service_starts, ())
+        self.assertEqual(state.late_service_starts, ())
+        self.assertEqual(state.return_minute, 480)
+        self.assertEqual(state.duration_minutes, 0)
+
+    def test_route_state_caches_early_and_late_service_starts(self):
+        scenario = load_example("scenario-feasible.v1.json")
+        scenario["shipments"][0]["window_end"] = 700
+        scenario["shipments"][1]["window_end"] = 700
+        evaluator = RouteEvaluator(scenario)
+        state = evaluator.evaluate_state("courier-1", ["parcel-1", "parcel-2"])
+        full_schedule = evaluator.evaluate("courier-1", ["parcel-1", "parcel-2"])
+
+        self.assertTrue(state.schedule.feasible)
+        self.assertEqual(state.shipment_ids, ("parcel-1", "parcel-2"))
+        self.assertEqual(state.total_mass_g, 2000)
+        self.assertEqual(state.early_service_starts, tuple(stop.service_start_minute for stop in full_schedule.stops))
+        self.assertEqual(state.early_service_starts, (495, 517))
+        # The last stop is capped by shift_end; the previous stop is constrained by
+        # the complete suffix, including service and the directed north-to-south travel.
+        self.assertEqual(state.late_service_starts, (668, 690))
+        self.assertEqual(state.return_minute, full_schedule.return_minute)
+        self.assertEqual(state.duration_minutes, full_schedule.duration_minutes)
 
     def test_early_arrival_waits_until_window_opens(self):
         scenario = load_example("scenario-waiting.v1.json")

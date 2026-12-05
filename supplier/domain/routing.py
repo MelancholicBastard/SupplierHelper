@@ -69,7 +69,7 @@ def route_shipments(scenario: Any) -> RoutingResult:
     couriers = scenario["couriers"]
     shipments = scenario["shipments"]
     routes_by_courier = {
-        courier["courier_id"]: evaluator.evaluate(courier["courier_id"], [])
+        courier["courier_id"]: evaluator.evaluate_state(courier["courier_id"], [])
         for courier in couriers
     }
     unassigned: list[UnassignedShipment] = []
@@ -87,9 +87,9 @@ def route_shipments(scenario: Any) -> RoutingResult:
         for courier in available_couriers:
             courier_id = courier["courier_id"]
             current_route = routes_by_courier[courier_id]
-            current_ids = [stop.shipment_id for stop in current_route.stops]
+            current_ids = current_route.shipment_ids
             for insertion_index in range(len(current_ids) + 1):
-                candidate_ids = current_ids.copy()
+                candidate_ids = list(current_ids)
                 candidate_ids.insert(insertion_index, shipment_id)
                 candidate_route = evaluator.evaluate(courier_id, candidate_ids)
                 if not candidate_route.feasible:
@@ -119,7 +119,13 @@ def route_shipments(scenario: Any) -> RoutingResult:
         assert best_courier_id is not None
         assert best_index is not None
         assert best_increase is not None
-        routes_by_courier[best_courier_id] = best_route
+        accepted_ids = tuple(stop.shipment_id for stop in best_route.stops)
+        routes_by_courier[best_courier_id] = evaluator.state_from_schedule(
+            best_courier_id,
+            accepted_ids,
+            best_route,
+            total_mass_g=routes_by_courier[best_courier_id].total_mass_g + shipment["mass_g"],
+        )
         decisions.append(
             InsertionDecision(
                 shipment_id=shipment_id,
@@ -129,7 +135,7 @@ def route_shipments(scenario: Any) -> RoutingResult:
             )
         )
 
-    routes = tuple(routes_by_courier[courier["courier_id"]] for courier in couriers)
+    routes = tuple(routes_by_courier[courier["courier_id"]].schedule for courier in couriers)
     result = RoutingResult(
         scenario_id=scenario["scenario_id"],
         scenario_version=scenario["version"],

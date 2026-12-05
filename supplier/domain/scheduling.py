@@ -45,6 +45,25 @@ class RouteSchedule:
         return not self.violations
 
 
+@dataclass(frozen=True, slots=True)
+class RouteState:
+    """Per-calculation cache for one accepted route."""
+
+    shipment_ids: tuple[str, ...]
+    schedule: RouteSchedule
+    total_mass_g: int
+    early_service_starts: tuple[int, ...]
+    late_service_starts: tuple[int, ...]
+
+    @property
+    def return_minute(self) -> int:
+        return self.schedule.return_minute
+
+    @property
+    def duration_minutes(self) -> int:
+        return self.schedule.duration_minutes
+
+
 class RouteEvaluator:
     """Evaluate many route candidates against one already-validated scenario."""
 
@@ -144,6 +163,65 @@ class RouteEvaluator:
             return_minute=return_minute,
             duration_minutes=return_minute - courier["shift_start"],
             violations=tuple(violations),
+        )
+
+    def evaluate_state(self, courier_id: str, shipment_ids: tuple[str, ...] | list[str]) -> RouteState:
+        """Build the initial cache for a route using the independent full evaluator."""
+
+        shipment_ids = tuple(shipment_ids)
+        schedule = self.evaluate(courier_id, shipment_ids)
+        return self.state_from_schedule(courier_id, shipment_ids, schedule)
+
+    def state_from_schedule(
+        self,
+        courier_id: str,
+        shipment_ids: tuple[str, ...],
+        schedule: RouteSchedule,
+        *,
+        total_mass_g: int | None = None,
+    ) -> RouteState:
+        """Cache an already evaluated route, calculating its latest starts in O(m)."""
+
+        if len(shipment_ids) != len(schedule.stops) or any(
+            shipment_id != stop.shipment_id for shipment_id, stop in zip(shipment_ids, schedule.stops)
+        ):
+            raise ValueError("Последовательность отправлений не совпадает с расписанием маршрута.")
+        if schedule.courier_id != courier_id or courier_id not in self._courier_by_id:
+            raise ValueError(f"Неизвестный или несовпадающий курьер: {courier_id!r}.")
+
+        courier = self._courier_by_id[courier_id]
+        late_starts = [0] * len(shipment_ids)
+        if shipment_ids:
+            last_id = shipment_ids[-1]
+            last_shipment = self._shipment_by_id[last_id]
+            last_point = last_shipment["point_id"]
+            late_starts[-1] = min(
+                last_shipment["window_end"],
+                courier["shift_end"]
+                - last_shipment["service_minutes"]
+                - self._travel_minutes[(last_point, self._depot_id)],
+            )
+
+            for index in range(len(shipment_ids) - 2, -1, -1):
+                shipment = self._shipment_by_id[shipment_ids[index]]
+                next_shipment = self._shipment_by_id[shipment_ids[index + 1]]
+                late_starts[index] = min(
+                    shipment["window_end"],
+                    late_starts[index + 1]
+                    - shipment["service_minutes"]
+                    - self._travel_minutes[(shipment["point_id"], next_shipment["point_id"])],
+                )
+
+        mass_g = schedule.total_mass_g if total_mass_g is None else total_mass_g
+        if mass_g != schedule.total_mass_g:
+            raise RuntimeError("Кэш массы не совпадает с полным расчётом маршрута.")
+
+        return RouteState(
+            shipment_ids=shipment_ids,
+            schedule=schedule,
+            total_mass_g=mass_g,
+            early_service_starts=tuple(stop.service_start_minute for stop in schedule.stops),
+            late_service_starts=tuple(late_starts),
         )
 
 
