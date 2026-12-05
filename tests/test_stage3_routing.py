@@ -104,6 +104,60 @@ class GreedyInsertionTests(unittest.TestCase):
                             "courier-1", state, shipment_id, insertion_index
                         )
                         self.assertEqual(actual.feasible, expected.feasible)
+                        if expected.feasible:
+                            self.assertEqual(
+                                evaluator.insertion_return_minute(
+                                    "courier-1", state, shipment_id, insertion_index
+                                ),
+                                expected.return_minute,
+                            )
+
+    def test_exact_suffix_cost_accounts_for_waiting_that_absorbs_added_travel(self):
+        scenario = simple_scenario(
+            [courier("courier-1")],
+            [
+                shipment("late-a", "a", window_start=600, window_end=700),
+                shipment("early-b", "b", window_start=480, window_end=700),
+            ],
+            complete_travel({
+                ("depot", "a"): 10,
+                ("a", "depot"): 10,
+                ("depot", "b"): 10,
+                ("b", "a"): 10,
+            }),
+        )
+        evaluator = RouteEvaluator(scenario)
+        state = evaluator.evaluate_state("courier-1", ["late-a"])
+        check = evaluator.check_insertion("courier-1", state, "early-b", 0)
+        self.assertTrue(check.feasible)
+        self.assertEqual(
+            evaluator.insertion_return_minute("courier-1", state, "early-b", 0),
+            610,
+        )
+        full = evaluator.evaluate("courier-1", ["early-b", "late-a"])
+        self.assertEqual(full.return_minute, 610)
+        self.assertEqual(full.duration_minutes - state.duration_minutes, 0)
+
+    def test_suffix_rejection_due_to_shift_is_not_mislabeled_as_window_failure(self):
+        scenario = simple_scenario(
+            [courier("courier-1", shift_end=500)],
+            [
+                shipment("last-a", "a", window_start=480, window_end=700),
+                shipment("inserted-b", "b", window_start=480, window_end=700),
+            ],
+            complete_travel({
+                ("depot", "a"): 10,
+                ("a", "depot"): 10,
+                ("depot", "b"): 10,
+                ("b", "a"): 5,
+            }),
+        )
+        evaluator = RouteEvaluator(scenario)
+        state = evaluator.evaluate_state("courier-1", ["last-a"])
+        check = evaluator.check_insertion("courier-1", state, "inserted-b", 0)
+        self.assertFalse(check.feasible)
+        self.assertEqual(check.violations, ())
+        self.assertTrue(check.unclassified_suffix_failure)
 
     def test_empty_scenario_returns_no_routes_or_unassigned_shipments(self):
         scenario = load_example("scenario-feasible.v1.json")

@@ -45,13 +45,22 @@ class RoutingResult:
     decisions: tuple[InsertionDecision, ...]
 
 
-def _unassigned_reason(codes: set[RouteViolationCode]) -> tuple[str, tuple[str, ...]]:
+def _unassigned_reason(
+    codes: set[RouteViolationCode],
+    has_unclassified_suffix_failure: bool = False,
+) -> tuple[str, tuple[str, ...]]:
     ordered_codes = tuple(sorted((code.value for code in codes)))
     if codes == {RouteViolationCode.NO_AVAILABLE_COURIER}:
         reason = "Нет доступного курьера."
     elif codes:
         labels = ", ".join(_VIOLATION_LABELS[RouteViolationCode(code)] for code in ordered_codes)
         reason = f"Нет допустимой вставки; при проверке кандидатов выявлены ограничения: {labels}."
+        if has_unclassified_suffix_failure:
+            ordered_codes = tuple(sorted((*ordered_codes, "NO_FEASIBLE_INSERTION")))
+            reason = (
+                f"{reason} Часть позиций отклонена по общему ограничению суффикса "
+                "или конца смены."
+            )
     else:
         ordered_codes = ("NO_FEASIBLE_INSERTION",)
         reason = "Нет допустимой позиции вставки."
@@ -82,6 +91,7 @@ def route_shipments(scenario: Any) -> RoutingResult:
         best_index: int | None = None
         best_increase: int | None = None
         observed_violations: set[RouteViolationCode] = set()
+        has_unclassified_suffix_failure = False
 
         for courier in available_couriers:
             courier_id = courier["courier_id"]
@@ -95,17 +105,17 @@ def route_shipments(scenario: Any) -> RoutingResult:
                     insertion_index,
                 )
                 observed_violations.update(check.violations)
+                has_unclassified_suffix_failure |= check.unclassified_suffix_failure
                 if not check.feasible:
                     continue
 
-                candidate_ids = list(current_ids)
-                candidate_ids.insert(insertion_index, shipment_id)
-                candidate_route = evaluator.evaluate(courier_id, candidate_ids)
-                if not candidate_route.feasible:
-                    observed_violations.update(violation.code for violation in candidate_route.violations)
-                    raise RuntimeError("Кэш маршрута допустил вставку, отклонённую полным пересчётом.")
-
-                increase = candidate_route.duration_minutes - current_route.duration_minutes
+                return_minute = evaluator.insertion_return_minute(
+                    courier_id,
+                    current_route,
+                    shipment_id,
+                    insertion_index,
+                )
+                increase = return_minute - current_route.return_minute
                 if best_increase is None or increase < best_increase:
                     best_courier_id = courier_id
                     best_index = insertion_index
@@ -114,7 +124,10 @@ def route_shipments(scenario: Any) -> RoutingResult:
         if best_courier_id is None:
             if not available_couriers:
                 observed_violations = {RouteViolationCode.NO_AVAILABLE_COURIER}
-            reason, violation_codes = _unassigned_reason(observed_violations)
+            reason, violation_codes = _unassigned_reason(
+                observed_violations,
+                has_unclassified_suffix_failure,
+            )
             unassigned.append(
                 UnassignedShipment(
                     shipment_id=shipment_id,
@@ -131,6 +144,11 @@ def route_shipments(scenario: Any) -> RoutingResult:
         best_route = evaluator.evaluate(best_courier_id, accepted_ids)
         if not best_route.feasible:
             raise RuntimeError("Выбранная вставка отклонена полным пересчётом маршрута.")
+        actual_increase = (
+            best_route.return_minute - routes_by_courier[best_courier_id].return_minute
+        )
+        if actual_increase != best_increase:
+            raise RuntimeError("Суффиксный кэш вернул неточный прирост длительности.")
         accepted_ids_tuple = tuple(stop.shipment_id for stop in best_route.stops)
         routes_by_courier[best_courier_id] = evaluator.state_from_schedule(
             best_courier_id,
